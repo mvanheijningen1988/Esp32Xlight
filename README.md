@@ -38,17 +38,66 @@ Werk spanningsloos; sluit nooit 12V aan op een ESP32-pin of de 5V-buffer.
 
 1. Kopieer `include/secrets.example.h` naar `include/secrets.h` en vul je
    wifi-naam en wachtwoord in. Wil je OTA gebruiken, stel dan ook een uniek
-   `OTA_PASSWORD` van minimaal 12 tekens in. Dit bestand staat in `.gitignore`;
-   deel het niet. De ESP32-S3 gebruikt 2,4GHz-wifi.
+   `OTA_PASSWORD` van minimaal 12 tekens in. Deze waarden worden bij de
+   eerste start als netwerkstandaard opgeslagen en zijn daarna via de
+   webinterface te wijzigen. Het bestand staat in `.gitignore`; deel het niet.
+   De ESP32-S3 gebruikt 2,4GHz-wifi.
 2. De waarden in `include/config.h` zijn de **standaardinstellingen**. Bij de
-   eerste start worden ze opgeslagen; daarna kun je ze via de seriële monitor
-   aanpassen. Zie **Configureren via de seriële monitor** hieronder. Controleer
-   dat de data-GPIO beschikbaar is op jouw specifieke bord.
+   eerste start worden ze opgeslagen; daarna kun je ze via de webinterface of
+   de seriële monitor aanpassen. Controleer dat de data-GPIO beschikbaar is op
+   jouw specifieke bord.
 3. Open de projectmap in PlatformIO en kies **Build** en vervolgens **Upload**.
    Open de seriële monitor op 115200 baud en stuur `log info` om statusmeldingen,
    waaronder het IP-adres bij de volgende wifi-verbinding, te zien. Je kunt het
    IP-adres ook in je router opzoeken en daar bij voorkeur via DHCP reserveren.
    Zonder `secrets.h` stopt de build met een foutmelding.
+
+## Configureren via de webinterface
+
+1. Verbind de computer of telefoon met hetzelfde vertrouwde netwerk als de
+   ESP32. Zoek het IP-adres van de ESP32 op in je router of in de seriële
+   INFO-meldingen en open `http://<IP-adres>/` in een browser.
+2. Onder **Controller** stel je de hostname, vier uitgangen, GPIO's,
+   pixelaantallen, kleurvolgorde, OTA-voortgang en logniveau in. De getoonde
+   DDP-kanaalbereiken horen bij de huidige opgeslagen instellingen; na
+   wijzigingen zie je de nieuwe bereiken na de herstart.
+3. Onder **Netwerk en OTA** wijzig je de wifi-naam, het wifi-wachtwoord,
+   OTA-wachtwoord en het wachtwoord van het herstelnetwerk. Wachtwoorden
+   worden nooit teruggetoond: een leeg wachtwoordveld behoudt de bestaande
+   waarde. Gebruik de betreffende optie om een wifi-wachtwoord te wissen
+   voor een open netwerk of om OTA uit te schakelen. De wifi-naam is maximaal
+   32 bytes; een wifi-wachtwoord is leeg of 8–63 bytes, een OTA-wachtwoord
+   leeg of 12–64 bytes en het herstelwachtwoord 12–63 bytes.
+4. Sla het gewenste formulier op. Controller- en netwerkvelden zijn aparte
+   formulieren: sla ze afzonderlijk op. De ESP32 herstart na elke succesvolle
+   opslag. Bij een andere wifi-naam of hostname kan het IP-adres veranderen.
+   Met **Controllerinstellingen herstellen** herstel je de standaardwaarden
+   uit de huidige `config.h`, zonder de netwerkinstellingen te wijzigen.
+
+De seriële commando's blijven beschikbaar. De webserver draait op de
+controller zelf en heeft geen internet nodig. Tijdens het laden of opslaan van
+de pagina kan de ledverversing tijdelijk vertragen.
+
+### Wifi herstellen
+
+Als verbinden met het ingestelde wifi-netwerk na ongeveer 30 seconden niet
+lukt, start de ESP32 een beveiligd herstelnetwerk `ESP32Xlight-XXXXXX`.
+Open de seriële monitor op 115200 baud en herstart zo nodig de ESP32 om de
+naam, het herstelwachtwoord en het adres te zien. Verbind je telefoon of
+computer met dat netwerk en open het getoonde adres (normaal
+`http://192.168.4.1/`). Corrigeer de wifi-instellingen en sla op. Zodra de
+ESP32 weer met wifi verbonden is, wordt het herstelnetwerk uitgeschakeld.
+Het wachtwoord wordt bij eerste start willekeurig gegenereerd en opgeslagen;
+je kunt het vooraf in de webinterface wijzigen. Bewaar het veilig. Het
+herstelnetwerk is voor configuratie, niet voor DDP of OTA.
+
+**Beveiliging:** de webinterface heeft op verzoek geen login en gebruikt
+HTTP zonder versleuteling. Iedereen op het verbonden netwerk kan instellingen
+wijzigen en ingevoerde wachtwoorden kunnen worden afgeluisterd. Gebruik
+uitsluitend een vertrouwd, afgeschermd netwerk en stel de interface niet
+bloot aan internet. Wifi-, OTA- en herstelwachtwoorden worden onversleuteld
+in flash opgeslagen; het herstelwachtwoord verschijnt ook op de seriële
+monitor wanneer het herstelnetwerk start.
 
 ## Flashpartities
 
@@ -65,9 +114,10 @@ instellingen en zorg dat USB-herstel beschikbaar is.
 ## Firmware bijwerken via wifi (OTA)
 
 De eerste upload gebeurt via USB: de huidige firmware op de ESP32 moet immers
-eerst OTA ondersteunen. Heb je al een `secrets.h`, voeg dan `OTA_PASSWORD`
-toe. Zonder wachtwoord van minimaal 12 tekens blijft OTA uit, maar werkt DDP
-nog steeds. Upload de aangepaste firmware eerst via USB.
+eerst OTA ondersteunen. Stel bij de eerste start `OTA_PASSWORD` in
+`secrets.h` in, of stel daarna via de webinterface een OTA-wachtwoord in.
+Zonder wachtwoord van minimaal 12 tekens blijft OTA uit, maar werkt DDP nog
+steeds.
 
 Daarna kun je vanaf een vertrouwde computer op hetzelfde netwerk in VS Code:
 
@@ -266,18 +316,20 @@ of `-400` voor de kleurvolgorde en snelheid; deze instelling geldt voor alle
 uitgangen. `otaProgressGreen` is 0–255;
 `logLevel` is trace, debug, info, warning of error.
 
-De ESP32 emuleert EEPROM in niet-vluchtig flashgeheugen. Instellingen blijven
-bij normaal herstarten en firmware-uploaden behouden; ze zijn geen
-wifi-wachtwoord of OTA-wachtwoord, die blijven in `include/secrets.h`.
-Na de eerste start heeft een wijziging in `include/config.h` geen effect op
-opgeslagen instellingen. Met `config reset` herstel je de standaardwaarden
-van de **huidige firmware** en herstart de ESP32. Een volledige flash-wisactie
-of gewijzigde partitietabel kan opgeslagen instellingen wissen.
+De ESP32 emuleert EEPROM in niet-vluchtig flashgeheugen. Controller- en
+netwerkinstellingen blijven bij normaal herstarten en firmware-uploaden
+behouden. Na de eerste start hebben wijzigingen in `include/config.h` of
+`include/secrets.h` geen effect op opgeslagen instellingen. Met `config reset`
+herstel je alleen de controllerinstellingen van de **huidige firmware**.
+Met `config network-reset` herstel je wifi en OTA naar `secrets.h` en genereer
+je een nieuw herstelwachtwoord. Beide commando's herstarten de ESP32. Een
+volledige flash-wisactie of gewijzigde partitietabel kan instellingen wissen.
 
 Bij beschadigde opslag start wifi en pixeluitvoer niet; gebruik de seriële
-monitor en `config reset` om te herstellen. Als er onvoldoende geheugen is
-voor de pixels, kun je daar ook een lager pixelaantal instellen. Houd USB
-beschikbaar voor herstel.
+monitor en `config reset` om controllerinstellingen te herstellen. Bij
+beschadigde netwerkinstellingen gebruik je `config network-reset`. Als er
+onvoldoende geheugen is voor de pixels, stel dan via de webinterface of
+seriële monitor een lager pixelaantal in. Houd USB beschikbaar voor herstel.
 
 Bij de eerste start van deze versie worden oude opgeslagen instellingen
 overgenomen naar uitgang 1; uitgangen 2–4 staan aanvankelijk uit. De oude
@@ -309,6 +361,8 @@ en vallen niet onder dit applicatielogniveau.
 - `src/ddp_receiver.*`: ontvangen van DDP-pakketten; de decoder staat in
   `include/ddp.h`.
 - `src/ota_service.*`: ArduinoOTA en de bijbehorende meldingen.
+- `src/web_config.*` en `src/network_settings.cpp`: webinterface en opgeslagen
+  netwerkgegevens.
 - `include/logger.h` en `src/logger.cpp`: niveaus en seriële commando's.
 
 ## Gedrag en beperkingen

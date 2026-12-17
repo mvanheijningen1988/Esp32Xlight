@@ -21,6 +21,11 @@ struct Settings {
 Settings defaultSettings();
 bool validSettings(const Settings& settings);
 bool setSetting(Settings& settings, const char* name, const char* value);
+struct SettingUpdate {
+  const char* name;
+  const char* value;
+};
+bool setSettings(Settings& settings, const SettingUpdate* updates, size_t count);
 const char* pixelTypeName(neoPixelType type);
 const char* settingLogLevelName(LogLevel level);
 

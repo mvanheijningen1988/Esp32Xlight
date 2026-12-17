@@ -55,6 +55,7 @@ SettingsCommandResult handleSettingsCommand(const char* command, Stream& serial,
     }
   } else {
     serial.println("Gebruik: config show | config set <instelling> <waarde> | config reset");
+    serial.println("config network-reset: herstel wifi en OTA naar secrets.h.");
     serial.println("Instellingen: wifiHostname, output1-4, pixelType, otaProgressGreen, logLevel");
     serial.println("Uitgang: config set output2 5,100 of config set output2 off");
     serial.println("pixelCount en dataPin wijzigen uitgang 1.");

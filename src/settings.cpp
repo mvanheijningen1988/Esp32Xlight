@@ -137,8 +137,7 @@ bool validSettings(const Settings& settings) {
   return count >= 1 && count <= 21845;
 }
 
-bool setSetting(Settings& settings, const char* name, const char* value) {
-  Settings candidate = settings;
+static bool applySetting(Settings& candidate, const char* name, const char* value) {
   unsigned long parsed;
   if (strcasecmp(name, "wifiHostname") == 0) {
     const size_t length = strlen(value);
@@ -193,9 +192,22 @@ bool setSetting(Settings& settings, const char* name, const char* value) {
   } else {
     return false;
   }
+  return true;
+}
+
+bool setSettings(Settings& settings, const SettingUpdate* updates, size_t count) {
+  Settings candidate = settings;
+  for (size_t i = 0; i < count; ++i) {
+    if (!applySetting(candidate, updates[i].name, updates[i].value)) return false;
+  }
   if (!validSettings(candidate)) return false;
   settings = candidate;
   return true;
+}
+
+bool setSetting(Settings& settings, const char* name, const char* value) {
+  const SettingUpdate update{name, value};
+  return setSettings(settings, &update, 1);
 }
 
 SettingsLoad SettingsStore::begin() {

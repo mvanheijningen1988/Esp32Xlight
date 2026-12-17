@@ -11,6 +11,7 @@ class Logger {
   Logger(Stream& serial, LogLevel defaultLevel);
 
   bool enabled(LogLevel level) const;
+  LogLevel level() const { return level_; }
   void setLevel(LogLevel level) { level_ = level; }
   void setCommandHandler(bool (*handler)(const char*, Stream&)) { commandHandler_ = handler; }
   void log(LogLevel level, const char* format, ...)

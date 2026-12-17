@@ -11,7 +11,7 @@ OtaService::OtaService(PixelOutput& output) : output_(output) {}
 
 void OtaService::configure(const char* password) {
   if (strlen(password) < 12) {
-    logger.log(LogLevel::Warning, "OTA uit: stel OTA_PASSWORD van minimaal 12 tekens in secrets.h in.");
+    logger.log(LogLevel::Warning, "OTA uit: stel een wachtwoord van minimaal 12 tekens in.");
     return;
   }
 

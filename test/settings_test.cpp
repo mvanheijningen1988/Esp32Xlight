@@ -61,6 +61,14 @@ int main() {
   assert(setSetting(multi, "output3", "6,200"));
   assert(setSetting(multi, "output4", "7,300"));
   assert(!setSetting(multi, "output4", "5,300"));
+  const SettingUpdate swapPins[] = {{"output2", "7,100"}, {"output4", "5,300"}};
+  assert(setSettings(multi, swapPins, 2));
+  assert(multi.outputs[1].dataPin == 7 && multi.outputs[3].dataPin == 5);
+  const SettingUpdate invalidBatch[] = {{"output2", "6,100"}, {"output4", "6,300"}};
+  assert(!setSettings(multi, invalidBatch, 2));
+  assert(multi.outputs[1].dataPin == 7 && multi.outputs[3].dataPin == 5);
+  const SettingUpdate swapBack[] = {{"output2", "5,100"}, {"output4", "7,300"}};
+  assert(setSettings(multi, swapBack, 2));
   assert(!setSetting(multi, "output4", "7,21845"));
   assert(!setSetting(multi, "output4", "7,0"));
   assert(setSetting(multi, "output3", "off"));
