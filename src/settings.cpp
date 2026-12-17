@@ -18,7 +18,7 @@ const PixelTypeEntry pixelTypes[] = {
     {"BRG-400", NEO_BRG + NEO_KHZ400}, {"BGR-400", NEO_BGR + NEO_KHZ400},
 };
 
-struct __attribute__((packed)) Record {
+struct __attribute__((packed)) LegacyRecord {
   uint32_t magic;
   uint8_t version;
   char hostname[32];
@@ -30,17 +30,40 @@ struct __attribute__((packed)) Record {
   uint32_t checksum;
 };
 
-constexpr uint32_t magic = 0x584c4346;
-constexpr uint8_t version = 1;
-static_assert(sizeof(Record) == 48, "Unexpected settings record size");
+struct __attribute__((packed)) Record {
+  uint32_t magic;
+  uint8_t version;
+  char hostname[32];
+  struct __attribute__((packed)) {
+    uint16_t pixelCount;
+    uint8_t dataPin;
+  } outputs[maxOutputs];
+  uint16_t pixelType;
+  uint8_t otaProgressGreen;
+  uint8_t logLevel;
+  uint32_t checksum;
+};
 
-uint32_t checksum(const Record& record) {
-  const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&record);
+constexpr uint32_t magic = 0x584c4346;
+constexpr uint8_t version = 2;
+static_assert(sizeof(LegacyRecord) == 48, "Unexpected legacy settings record size");
+static_assert(sizeof(Record) == 57, "Unexpected settings record size");
+
+uint32_t checksum(const void* data, size_t length) {
+  const uint8_t* bytes = static_cast<const uint8_t*>(data);
   uint32_t hash = 2166136261UL;
-  for (size_t i = 0; i < offsetof(Record, checksum); ++i) {
+  for (size_t i = 0; i < length; ++i) {
     hash = (hash ^ bytes[i]) * 16777619UL;
   }
   return hash;
+}
+
+bool emptyRecord(const void* data, size_t length) {
+  const uint8_t* bytes = static_cast<const uint8_t*>(data);
+  for (size_t i = 0; i < length; ++i) {
+    if (bytes[i] != 0xff) return false;
+  }
+  return true;
 }
 
 bool validHostname(const char* hostname) {
@@ -73,8 +96,7 @@ bool number(const char* text, unsigned long max, unsigned long& result) {
 Settings defaultSettings() {
   Settings settings{};
   memcpy(settings.wifiHostname, config::wifiHostname, sizeof(config::wifiHostname));
-  settings.pixelCount = config::pixelCount;
-  settings.dataPin = config::dataPin;
+  settings.outputs[0] = {config::pixelCount, config::dataPin};
   settings.pixelType = config::pixelType;
   settings.otaProgressGreen = config::otaProgressGreen;
   settings.logLevel = config::logLevel;
@@ -100,11 +122,19 @@ const char* settingLogLevelName(LogLevel level) {
 }
 
 bool validSettings(const Settings& settings) {
-  return validHostname(settings.wifiHostname) &&
-         settings.pixelCount >= 1 && settings.pixelCount <= 21845 &&
-         (settings.dataPin <= 21 || (settings.dataPin >= 26 && settings.dataPin <= 48)) &&
-         pixelTypeName(settings.pixelType) != nullptr &&
-         settingLogLevelName(settings.logLevel) != nullptr;
+  if (!validHostname(settings.wifiHostname) || !pixelTypeName(settings.pixelType) ||
+      !settingLogLevelName(settings.logLevel)) return false;
+  uint32_t count = 0;
+  for (size_t i = 0; i < maxOutputs; ++i) {
+    const auto& output = settings.outputs[i];
+    if (!output.pixelCount) continue;
+    if (!(output.dataPin <= 21 || (output.dataPin >= 26 && output.dataPin <= 48))) return false;
+    for (size_t j = 0; j < i; ++j) {
+      if (settings.outputs[j].pixelCount && output.dataPin == settings.outputs[j].dataPin) return false;
+    }
+    count += output.pixelCount;
+  }
+  return count >= 1 && count <= 21845;
 }
 
 bool setSetting(Settings& settings, const char* name, const char* value) {
@@ -116,10 +146,26 @@ bool setSetting(Settings& settings, const char* name, const char* value) {
     memcpy(candidate.wifiHostname, value, length + 1);
   } else if (strcasecmp(name, "pixelCount") == 0) {
     if (!number(value, 21845, parsed)) return false;
-    candidate.pixelCount = static_cast<uint16_t>(parsed);
+    if (!parsed) return false;
+    candidate.outputs[0].pixelCount = static_cast<uint16_t>(parsed);
   } else if (strcasecmp(name, "dataPin") == 0) {
     if (!number(value, 48, parsed)) return false;
-    candidate.dataPin = static_cast<uint8_t>(parsed);
+    candidate.outputs[0].dataPin = static_cast<uint8_t>(parsed);
+  } else if (strncasecmp(name, "output", 6) == 0 &&
+             name[6] >= '1' && name[6] <= '4' && name[7] == '\0') {
+    OutputSettings& output = candidate.outputs[name[6] - '1'];
+    if (strcasecmp(value, "off") == 0) {
+      output.pixelCount = 0;
+    } else {
+      const char* comma = strchr(value, ',');
+      if (!comma || comma == value || static_cast<size_t>(comma - value) > 2) return false;
+      char pin[3] = {};
+      memcpy(pin, value, comma - value);
+      unsigned long pinNumber;
+      if (!number(pin, 48, pinNumber) || !number(comma + 1, 21845, parsed) || !parsed) return false;
+      output.dataPin = static_cast<uint8_t>(pinNumber);
+      output.pixelCount = static_cast<uint16_t>(parsed);
+    }
   } else if (strcasecmp(name, "otaProgressGreen") == 0) {
     if (!number(value, 255, parsed)) return false;
     candidate.otaProgressGreen = static_cast<uint8_t>(parsed);
@@ -159,23 +205,36 @@ SettingsLoad SettingsStore::begin() {
 
   Record record{};
   eeprom_.get(0, record);
-  const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&record);
-  bool empty = true;
-  for (size_t i = 0; i < sizeof(record); ++i) {
-    if (bytes[i] != 0xff) { empty = false; break; }
+  if (emptyRecord(&record, sizeof(record))) {
+    if (!legacy_.begin(sizeof(LegacyRecord))) return SettingsLoad::ioError;
+    LegacyRecord old{};
+    legacy_.get(0, old);
+    Settings initial = defaultSettings();
+    if (!emptyRecord(&old, sizeof(old))) {
+      if (old.magic != magic || old.version != 1 ||
+          old.checksum != checksum(&old, offsetof(LegacyRecord, checksum))) {
+        return SettingsLoad::corrupt;
+      }
+      memcpy(initial.wifiHostname, old.hostname, sizeof(initial.wifiHostname));
+      initial.outputs[0] = {old.pixelCount, old.dataPin};
+      initial.pixelType = old.pixelType;
+      initial.otaProgressGreen = old.otaProgressGreen;
+      initial.logLevel = static_cast<LogLevel>(old.logLevel);
+      if (!validSettings(initial)) return SettingsLoad::corrupt;
+    } else if (!validSettings(initial)) {
+      return SettingsLoad::invalidDefaults;
+    }
+    return save(initial) ? SettingsLoad::initialized : SettingsLoad::ioError;
   }
-  if (empty) {
-    const Settings defaults = defaultSettings();
-    if (!validSettings(defaults)) return SettingsLoad::invalidDefaults;
-    return save(defaults) ? SettingsLoad::initialized : SettingsLoad::ioError;
-  }
-  if (record.magic != magic || record.version != version || record.checksum != checksum(record)) {
+  if (record.magic != magic || record.version != version ||
+      record.checksum != checksum(&record, offsetof(Record, checksum))) {
     return SettingsLoad::corrupt;
   }
   Settings loaded{};
   memcpy(loaded.wifiHostname, record.hostname, sizeof(loaded.wifiHostname));
-  loaded.pixelCount = record.pixelCount;
-  loaded.dataPin = record.dataPin;
+  for (size_t i = 0; i < maxOutputs; ++i) {
+    loaded.outputs[i] = {record.outputs[i].pixelCount, record.outputs[i].dataPin};
+  }
   loaded.pixelType = record.pixelType;
   loaded.otaProgressGreen = record.otaProgressGreen;
   loaded.logLevel = static_cast<LogLevel>(record.logLevel);
@@ -191,12 +250,14 @@ bool SettingsStore::save(const Settings& settings) {
   record.magic = magic;
   record.version = version;
   memcpy(record.hostname, settings.wifiHostname, sizeof(record.hostname));
-  record.pixelCount = settings.pixelCount;
-  record.dataPin = settings.dataPin;
+  for (size_t i = 0; i < maxOutputs; ++i) {
+    record.outputs[i].pixelCount = settings.outputs[i].pixelCount;
+    record.outputs[i].dataPin = settings.outputs[i].dataPin;
+  }
   record.pixelType = settings.pixelType;
   record.otaProgressGreen = settings.otaProgressGreen;
   record.logLevel = static_cast<uint8_t>(settings.logLevel);
-  record.checksum = checksum(record);
+  record.checksum = checksum(&record, offsetof(Record, checksum));
   eeprom_.put(0, record);
   if (!eeprom_.commit()) return false;
   current_ = settings;

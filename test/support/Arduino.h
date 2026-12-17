@@ -5,6 +5,7 @@
 #include <string>
 
 unsigned long millis();
+inline void delayMicroseconds(unsigned) {}
 
 class Stream {
  public:

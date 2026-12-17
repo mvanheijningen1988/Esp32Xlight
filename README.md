@@ -1,8 +1,9 @@
 # ESP32-S3 xLights-controller
 
-Een eenvoudige wifi-controller voor één uitgang met 12V-WS2811 RGB-pixels.
-xLights stuurt de pixels via DDP; de firmware gebruikt Arduino en de
-Adafruit NeoPixel-library. E1.31 en Art-Net zijn nog niet geïmplementeerd.
+Een eenvoudige wifi-controller voor maximaal vier uitgangen met 12V-WS2811 RGB-pixels.
+xLights stuurt de pixels via DDP; de firmware gebruikt Arduino, de ESP32-RMT-
+driver en de kleurinstellingen van Adafruit NeoPixel. E1.31 en Art-Net zijn
+nog niet geïmplementeerd.
 
 ## Benodigd
 
@@ -25,9 +26,10 @@ Werk spanningsloos; sluit nooit 12V aan op een ESP32-pin of de 5V-buffer.
 2. Verbind de massa (GND) van de 12V-voeding, de ESP32 en de buffer met elkaar.
    Gebruik een geschikte aparte 5V-voeding voor de buffer; voed de ESP32 via
    USB of een geschikte geregelde 5V-voeding volgens de boarddocumentatie.
-3. Voed de 74AHCT125 met 5V en GND. Verbind GPIO4 met een ingang, zet de
-   bijbehorende `/OE` laag en verbind de uitgang via de weerstand met **DIN**
-   van de eerste pixel. Gebruik geen bidirectionele MOSFET-I²C-levelshifter.
+3. Voed de 74AHCT125 met 5V en GND. Verbind iedere gebruikte ESP32-data-GPIO
+   met een eigen bufferingang, zet de bijbehorende `/OE` laag en verbind elke
+   uitgang via een eigen weerstand met **DIN** van de bijbehorende eerste pixel.
+   Gebruik geen bidirectionele MOSFET-I²C-levelshifter.
 4. Houd de datakabel kort. Sluit de datalijn niet aan of af onder spanning.
    Schakel de pixelvoeding in vóór de controller en de controller uit vóór de
    pixelvoeding om ongewenste voeding via de datalijn te vermijden.
@@ -112,18 +114,122 @@ voor andere processen en bij verbose-builds in uitvoer terechtkomen; deel geen
 logs en gebruik geen verbose-modus voor OTA. Gebruik geen netwerk dat je
 niet vertrouwt.
 
-## xLights
+## xLights instellen
 
-1. Voeg op het tabblad Controllers een Ethernet-controller toe met protocol
-   **DDP** en het IP-adres uit de seriële monitor. Gebruik unicast.
-   Je kunt ook **Discover** gebruiken: de ESP32 beantwoordt DDP-discovery
-   met zijn IP-adres en geconfigureerde pixelaantal. Upload eerst deze firmware.
-   Discovery gebruikt UDP-broadcast en werkt mogelijk niet tussen subnetten
-   of bij wifi-clientisolatie; voeg dan de controller handmatig toe.
-2. Stel het aantal kanalen in op drie per pixel (bij 50 pixels: 150).
-   Laat de controllerdata bij kanaal 1 beginnen; de DDP-byteoffset begint bij 0.
-3. Koppel een RGB-model met hetzelfde aantal pixels aan de controller en zet
-   **Output to Lights** aan. Test eerst met lage helderheid en weinig pixels.
+De ESP32 verschijnt als **één DDP-controller**, ook wanneer je meerdere
+uitgangen gebruikt. Je stelt GPIO's en pixelaantallen in op de ESP32; in
+xLights koppel je modellen handmatig aan de bijbehorende kanaalbereiken.
+De namen van opties kunnen per xLights-versie iets verschillen.
+
+### 1. Uitgangen op de ESP32 instellen
+
+Open de seriële monitor op 115200 baud. Bijvoorbeeld, voor twee strengen van
+100 en 50 afzonderlijk aanstuurbare RGB-pixels:
+
+```text
+config set output1 4,100
+config set output2 5,50
+config set output3 off
+config set output4 off
+config show
+```
+
+De ESP32 herstart na elk succesvol `config set`-commando. Wacht tot hij weer
+verbonden is voordat je het volgende commando verstuurt. GPIO 4 en 5 zijn
+voorbeelden: controleer of ze vrij zijn op jouw bord. `config show` toont:
+
+```text
+output1: GPIO4, 100 pixels, DDP-kanalen 1-300
+output2: GPIO5, 50 pixels, DDP-kanalen 301-450
+output3: off
+output4: off
+```
+
+Noteer ook het IP-adres uit de router of uit de INFO-meldingen bij de
+wifi-verbinding. Reserveer bij voorkeur dit adres in de router.
+
+### 2. Controller toevoegen
+
+1. Open in xLights **Controllers**. Kies **Discover** of **Add Ethernet**.
+   Bij handmatig toevoegen: selecteer de controller, kies protocol **DDP** en
+   vul het IP-adres van de ESP32 in. Geef hem een unieke naam, bijvoorbeeld
+   `TuinESP32`, en zet **Active** op actief.
+2. Laat **Vendor**, **Controller** en **Variant** leeg als dit type niet in
+   xLights staat. Discovery meldt één virtuele uitgang met het totale aantal
+   pixels, niet de afzonderlijke GPIO's. Voeg geen extra controller toe voor
+   elke uitgang.
+3. Schakel **Auto Layout Models** en **Auto Size** uit om onderstaande
+   kanaaltoewijzing handmatig te gebruiken. Stel **Channels** in op drie
+   maal het totale aantal ingeschakelde pixels: in het voorbeeld
+   `(100 + 50) × 3 = 450`. Laat **Channels Per Packet** op maximaal 1440,
+   normaal de standaardwaarde.
+4. Schakel **Keep Channel Numbers** uit. Zo begint de DDP-data voor deze
+   ESP32 altijd bij byteoffset 0, ook als andere controllers eerder in de
+   xLights-show staan. De globale xLights-startkanalen hoeven dus niet bij
+   1 te beginnen.
+5. Schakel bij **File > Settings > Output** de globale optie **Use Frame
+   Sync** uit: deze firmware ondersteunt geen afzonderlijk DDP-syncpakket
+   en toont een frame pas bij de push van het laatste datapakket. Dit heeft
+   ook gevolgen voor eventuele andere controllers in de show. Klik op
+   **Save** op het Controllers-tabblad.
+
+Discovery gebruikt UDP-broadcast en werkt mogelijk niet tussen subnetten of
+bij wifi-clientisolatie. Voeg de controller dan handmatig toe. **Upload
+Output** configureert deze generieke controller niet: gebruik daarvoor de
+seriële commando's hierboven.
+
+### 3. Modellen en kanalen instellen
+
+Maak op het tabblad **Layout** bijvoorbeeld een **Single Line** per
+aangesloten streng en selecteer het model. Gebruik voor het eerste model:
+
+- **String Type:** `RGB Nodes`, voor afzonderlijk aanstuurbare RGB-pixels.
+- **# Strings:** `1`.
+- **Nodes/String:** `100`, het aantal aanstuurbare pixels op uitgang 1.
+- **Lights/Node:** `1` als dat veld zichtbaar is en elke node één led is.
+  Een WS2811-segment met bijvoorbeeld drie leds die altijd samen dezelfde
+  kleur tonen is één node; gebruik dan `3` als het veld beschikbaar is.
+  Tel in de ESP32-configuratie en bij **Nodes/String** de aanstuurbare
+  nodes, niet het totale aantal losse leds.
+- **Starting Location:** kies de kant waar de eerste pixel fysiek is
+  aangesloten.
+
+Selecteer bij **Controller** van het model **Use Start Channels**. Klik op
+**Start Channel** en daarna op de knop met drie puntjes. Kies bij **Offset
+From** de optie **Controller**, selecteer `TuinESP32` en vul startkanaal
+`1` in. Maak op dezelfde manier een tweede Single Line met **Nodes/String**
+`50` en controller-relatief startkanaal `301`. Sla de layout op.
+
+| Model | ESP32-uitgang | Pixels | Relatieve kanalen | Start Channel |
+|---|---|---:|---|---:|
+| Eerste streng | output1 | 100 | 1–300 | 1 |
+| Tweede streng | output2 | 50 | 301–450 | 301 |
+
+Voor andere aantallen: het startkanaal is **1 + 3 × het aantal pixels op
+alle eerdere ingeschakelde uitgangen**. Uitgeschakelde uitgangen gebruiken
+geen kanalen. Een model dat halverwege een uitgang begint, krijgt daarbovenop
+drie kanalen per eerdere pixel op die uitgang. Controleer dat modellen niet
+onbedoeld overlappen en binnen de ingestelde **Channels** vallen.
+
+Pas na een wijziging van pixelaantallen of actieve uitgangen ook **Channels**
+en de betrokken startkanalen in xLights aan; `config show` geeft de nieuwe
+bereiken. De firmware zet de ontvangen RGB-kanalen zelf om naar de ingestelde
+`pixelType`-kleurvolgorde: stel die volgorde op de ESP32 in en verwissel de
+kleuren niet nogmaals in het xLights-model.
+
+### 4. Testen
+
+Zet **Output to Lights** aan. Open **Tools > Test**, selecteer de kanalen
+van de ESP32 en test de RGB-kleuren één voor één met lage intensiteit. Test
+zo ook het eerste en laatste kanaalbereik van elke uitgang. Schakel de test
+weer uit als je klaar bent.
+
+Werkt het niet, controleer dan IP-adres, **Active**, UDP-poort 4048,
+wifi-clientisolatie, de gekozen kanaalbereiken en of **Use Frame Sync** en
+**Keep Channel Numbers** uitstaan. Bij verwisselde kleuren controleer je
+`pixelType`; bij verkeerde of ontbrekende pixels controleer je ook het
+ingestelde aantal nodes en de aansluiting van de datalijn en gezamenlijke
+massa.
 
 ## Configureren via de seriële monitor
 
@@ -133,8 +239,9 @@ huidige instellingen te bekijken. Wijzig één instelling per commando:
 
 ```text
 config set wifiHostname tuin-esp32
-config set pixelCount 400
-config set dataPin 4
+config set output1 4,400
+config set output2 5,100
+config set output3 off
 config set pixelType GRB-800
 config set otaProgressGreen 24
 config set logLevel warning
@@ -143,12 +250,17 @@ config set logLevel warning
 Na een succesvolle wijziging wordt de configuratie opgeslagen en herstart de
 ESP32 automatisch. Gebruik per controller een unieke hostname van 1–31
 letters, cijfers of koppeltekens, zonder koppelteken aan het begin of einde.
-De router bepaalt of hij die naam toont. `pixelCount` is het aantal afzonderlijk
-aanstuurbare RGB-pixels (1–21845); grote aantallen kunnen meer geheugen vragen
-dan beschikbaar is. `dataPin` moet een beschikbare uitgang op jouw bord zijn:
-niet elke GPIO is vrij, ook niet als de firmware het nummer accepteert.
+De router bepaalt of hij die naam toont. Gebruik `output1` t/m `output4` met
+`GPIO,pixelaantal` om een uitgang te activeren, of `off` om die uit te zetten.
+De GPIO's van actieve uitgangen moeten verschillen; minstens één uitgang moet
+actief blijven. Het totale aantal afzonderlijk aanstuurbare RGB-pixels is
+1–21845; grote aantallen kunnen meer geheugen vragen dan beschikbaar is.
+De GPIO moet een beschikbare uitgang op jouw bord zijn: niet elke GPIO is vrij,
+ook niet als de firmware het nummer accepteert. De oudere commando's
+`pixelCount` en `dataPin` wijzigen uitsluitend uitgang 1.
 Kies voor `pixelType` RGB, RBG, GRB, GBR, BRG of BGR gevolgd door `-800`
-of `-400` voor de kleurvolgorde en snelheid. `otaProgressGreen` is 0–255;
+of `-400` voor de kleurvolgorde en snelheid; deze instelling geldt voor alle
+uitgangen. `otaProgressGreen` is 0–255;
 `logLevel` is trace, debug, info, warning of error.
 
 De ESP32 emuleert EEPROM in niet-vluchtig flashgeheugen. Instellingen blijven
@@ -161,8 +273,12 @@ of gewijzigde partitietabel kan opgeslagen instellingen wissen.
 
 Bij beschadigde opslag start wifi en pixeluitvoer niet; gebruik de seriële
 monitor en `config reset` om te herstellen. Als er onvoldoende geheugen is
-voor de pixels, kun je daar ook een lager `pixelCount` instellen. Houd USB
+voor de pixels, kun je daar ook een lager pixelaantal instellen. Houd USB
 beschikbaar voor herstel.
+
+Bij de eerste start van deze versie worden oude opgeslagen instellingen
+overgenomen naar uitgang 1; uitgangen 2–4 staan aanvankelijk uit. De oude
+opslag blijft bewaard voor herstel, maar wordt daarna niet meer bijgewerkt.
 
 ## Seriële logging
 
@@ -186,7 +302,7 @@ en vallen niet onder dit applicatielogniveau.
 ## Code-indeling
 
 - `src/main.cpp`: opstarten, wifi en het aanroepen van de onderdelen.
-- `src/pixel_output.*`: RGB-buffer, led-uitvoer en OTA-voortgangsbalk.
+- `src/pixel_output.*`: RGB-buffer, parallelle RMT-uitvoer en OTA-voortgangsbalk.
 - `src/ddp_receiver.*`: ontvangen van DDP-pakketten; de decoder staat in
   `include/ddp.h`.
 - `src/ota_service.*`: ArduinoOTA en de bijbehorende meldingen.
@@ -199,6 +315,10 @@ en vallen niet onder dit applicatielogniveau.
   pakketten worden geteld in de seriële monitor. Discovery ondersteunt DDP
   status- en configuratievragen; configuratie wijzigen via DDP, timecode,
   RGBW en andere protocollen zijn niet geïmplementeerd.
+- Actieve uitgangen gebruiken afzonderlijke, synchroon gestarte RMT-kanalen.
+  Een kortere streng is eerder klaar; verschillende lengtes kunnen daarom op
+  verschillende momenten de nieuwe kleuren tonen. Test de signalen en timing
+  van jouw installatie, zeker bij veel pixels en gelijktijdig wifi-verkeer.
 - De laatste kleuren blijven staan bij verlies van data of wifi; er is geen
   automatische uitschakeling of stroombegrenzing. Dimensioneer de voeding op
   volledig wit en gebruik deze basis niet als veiligheidsvoorziening.
@@ -210,4 +330,6 @@ en vallen niet onder dit applicatielogniveau.
 
 Bronnen: [DDP-specificatie](http://www.3waylabs.com/ddp/),
 [Adafruit aansluitadviezen](https://learn.adafruit.com/adafruit-neopixel-uberguide/best-practices),
-[xLights-controllerhandleiding](https://manual.xlights.org/chapters/chapter-four-set-up/lighting-networks).
+[xLights-controllerhandleiding](https://manual.xlights.org/chapters/chapter-four-set-up/lighting-networks),
+[startkanalen instellen](https://manual.xlights.org/xlights/chapters/chapter-four-tabs/models/model-attribute/changing-start-chanel)
+en [Single Line-modellen](https://manual.xlights.org/xlights/chapters/chapter-four-tabs/models/single-line-model).

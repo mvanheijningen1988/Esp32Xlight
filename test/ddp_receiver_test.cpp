@@ -5,6 +5,7 @@
 #include "logger.h"
 
 FakeUdp fakeUdp;
+FakeRmt fakeRmt;
 Stream serial;
 Logger logger(serial, LogLevel::Warning);
 unsigned long millis() { return 5000; }
@@ -12,7 +13,7 @@ unsigned long millis() { return 5000; }
 unsigned shownFrames = 0;
 PixelOutput::~PixelOutput() { delete[] frame_; }
 bool PixelOutput::begin(const Settings& settings) {
-  pixelCount_ = settings.pixelCount;
+  pixelCount_ = settings.outputs[0].pixelCount;
   frame_ = new uint8_t[frameSize()]();
   return true;
 }
@@ -23,7 +24,7 @@ void PixelOutput::showFrame() { ++shownFrames; }
 int main() {
   PixelOutput pixels;
   Settings settings{};
-  settings.pixelCount = 5;
+  settings.outputs[0].pixelCount = 5;
   assert(pixels.begin(settings));
   DdpReceiver receiver(pixels);
   receiver.onConnected();

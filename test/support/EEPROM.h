@@ -3,19 +3,23 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <map>
+#include <string>
 #include <vector>
 
-extern std::vector<uint8_t> fakeEeprom;
+extern std::map<std::string, std::vector<uint8_t>> fakeEeprom;
 extern bool fakeEepromBeginOk;
 extern bool fakeEepromCommitOk;
 
 class EEPROMClass {
  public:
-  explicit EEPROMClass(const char*) {}
+  explicit EEPROMClass(const char* name) : name_(name) {}
   bool begin(size_t size) {
     if (!fakeEepromBeginOk) return false;
-    if (fakeEeprom.empty()) fakeEeprom.assign(size, 0xff);
-    buffer_ = fakeEeprom;
+    auto& contents = fakeEeprom[name_];
+    if (contents.empty()) contents.assign(size, 0xff);
+    contents.resize(size, 0xff);
+    buffer_ = contents;
     return true;
   }
   template <typename T> void get(int address, T& value) {
@@ -26,10 +30,11 @@ class EEPROMClass {
   }
   bool commit() {
     if (!fakeEepromCommitOk) return false;
-    fakeEeprom = buffer_;
+    fakeEeprom[name_] = buffer_;
     return true;
   }
 
  private:
+  std::string name_;
   std::vector<uint8_t> buffer_;
 };

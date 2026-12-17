@@ -4,7 +4,7 @@
 
 #include "settings_commands.h"
 
-std::vector<uint8_t> fakeEeprom;
+std::map<std::string, std::vector<uint8_t>> fakeEeprom;
 bool fakeEepromBeginOk = true;
 bool fakeEepromCommitOk = true;
 unsigned long millis() { return 100; }
@@ -21,8 +21,8 @@ int main() {
   SettingsStore first;
   assert(first.begin() == SettingsLoad::initialized);
   assert(first.ready());
-  assert(first.current().pixelCount == config::pixelCount);
-  const std::vector<uint8_t> initial = fakeEeprom;
+  assert(first.current().outputs[0].pixelCount == config::pixelCount);
+  const std::vector<uint8_t> initial = fakeEeprom["xlightcfg2"];
 
   Settings candidate = first.current();
   assert(setSetting(candidate, "wifiHostname", "Garden-ESP"));
@@ -36,8 +36,8 @@ int main() {
   SettingsStore restarted;
   assert(restarted.begin() == SettingsLoad::loaded);
   assert(strcmp(restarted.current().wifiHostname, "Garden-ESP") == 0);
-  assert(restarted.current().pixelCount == 21845);
-  assert(restarted.current().dataPin == 4);
+  assert(restarted.current().outputs[0].pixelCount == 21845);
+  assert(restarted.current().outputs[0].dataPin == 4);
   assert(restarted.current().pixelType == NEO_RGB + NEO_KHZ400);
   assert(restarted.current().otaProgressGreen == 255);
   assert(restarted.current().logLevel == LogLevel::Debug);
@@ -53,22 +53,45 @@ int main() {
   assert(!setSetting(candidate, "pixelType", "RGBW-800"));
   assert(!setSetting(candidate, "otaProgressGreen", "256"));
   assert(!setSetting(candidate, "logLevel", "invalid"));
-  assert(candidate.pixelCount == 21845);
+  assert(candidate.outputs[0].pixelCount == 21845);
   assert(strcmp(candidate.wifiHostname, "Garden-ESP") == 0);
+
+  Settings multi = defaultSettings();
+  assert(setSetting(multi, "output2", "5,100"));
+  assert(setSetting(multi, "output3", "6,200"));
+  assert(setSetting(multi, "output4", "7,300"));
+  assert(!setSetting(multi, "output4", "5,300"));
+  assert(!setSetting(multi, "output4", "7,21845"));
+  assert(!setSetting(multi, "output4", "7,0"));
+  assert(setSetting(multi, "output3", "off"));
+  assert(multi.outputs[2].pixelCount == 0);
+  assert(first.save(multi));
+  SettingsStore multiReloaded;
+  assert(multiReloaded.begin() == SettingsLoad::loaded);
+  assert(multiReloaded.current().outputs[1].dataPin == 5);
+  assert(multiReloaded.current().outputs[1].pixelCount == 100);
+  assert(multiReloaded.current().outputs[2].pixelCount == 0);
+  assert(multiReloaded.current().outputs[3].pixelCount == 300);
+  Stream multiSerial;
+  assert(handleSettingsCommand("config show", multiSerial, multiReloaded) == SettingsCommandResult::handled);
+  const unsigned port2Start = config::pixelCount * 3 + 1;
+  assert(multiSerial.output.find("DDP-kanalen " + std::to_string(port2Start) + "-" +
+                                 std::to_string(port2Start + 299)) != std::string::npos);
+  assert(first.save(candidate));
 
   Stream serial;
   assert(handleSettingsCommand("config show", serial, restarted) == SettingsCommandResult::handled);
   assert(serial.output.find("wifiHostname: Garden-ESP") != std::string::npos);
-  assert(serial.output.find("pixelCount: 21845") != std::string::npos);
+  assert(serial.output.find("21845 pixels") != std::string::npos);
   serial.output.clear();
   assert(handleSettingsCommand("config set pixelCount 5", serial, restarted) ==
          SettingsCommandResult::restart);
   SettingsStore afterCommand;
   assert(afterCommand.begin() == SettingsLoad::loaded);
-  assert(afterCommand.current().pixelCount == 5);
+  assert(afterCommand.current().outputs[0].pixelCount == 5);
   assert(handleSettingsCommand("config set pixelCount 0", serial, afterCommand) ==
          SettingsCommandResult::handled);
-  assert(afterCommand.current().pixelCount == 5);
+  assert(afterCommand.current().outputs[0].pixelCount == 5);
   assert(handleSettingsCommand("config set pixelCount 6 extra", serial, afterCommand) ==
          SettingsCommandResult::handled);
   assert(handleSettingsCommand("unknown", serial, afterCommand) == SettingsCommandResult::ignored);
@@ -85,21 +108,21 @@ int main() {
   fakeEepromCommitOk = false;
   assert(handleSettingsCommand("config set pixelCount 6", serial, afterSerial) ==
          SettingsCommandResult::handled);
-  assert(afterSerial.current().pixelCount == 5);
+  assert(afterSerial.current().outputs[0].pixelCount == 5);
   fakeEepromCommitOk = true;
   SettingsStore afterFailure;
   assert(afterFailure.begin() == SettingsLoad::loaded);
-  assert(afterFailure.current().pixelCount == 5);
+  assert(afterFailure.current().outputs[0].pixelCount == 5);
   assert(strcmp(afterFailure.current().wifiHostname, "My-ESP32") == 0);
 
-  fakeEeprom[10] ^= 1;
+  fakeEeprom["xlightcfg2"][10] ^= 1;
   SettingsStore corrupt;
   assert(corrupt.begin() == SettingsLoad::corrupt);
   assert(!corrupt.ready());
   assert(handleSettingsCommand("config set pixelCount 10", serial, corrupt) ==
          SettingsCommandResult::handled);
   assert(handleSettingsCommand("config reset", serial, corrupt) == SettingsCommandResult::restart);
-  assert(fakeEeprom == initial);
+  assert(fakeEeprom["xlightcfg2"] == initial);
 
   fakeEepromBeginOk = false;
   SettingsStore unavailable;
@@ -111,4 +134,33 @@ int main() {
   SettingsStore firstWriteFailure;
   assert(firstWriteFailure.begin() == SettingsLoad::ioError);
   assert(!firstWriteFailure.ready());
+
+  fakeEepromCommitOk = true;
+  fakeEeprom.clear();
+  std::vector<uint8_t>& legacy = fakeEeprom["xlightcfg"];
+  legacy.assign(48, 0);
+  legacy[0] = 0x46; legacy[1] = 0x43; legacy[2] = 0x4c; legacy[3] = 0x58;
+  legacy[4] = 1;
+  memcpy(&legacy[5], "Legacy-ESP", 11);
+  legacy[37] = 0x2c; legacy[38] = 0x01;
+  legacy[39] = 4;
+  legacy[40] = NEO_GRB;
+  legacy[42] = 24;
+  legacy[43] = static_cast<uint8_t>(LogLevel::Warning);
+  uint32_t hash = 2166136261UL;
+  for (size_t i = 0; i < 44; ++i) hash = (hash ^ legacy[i]) * 16777619UL;
+  for (size_t i = 0; i < 4; ++i) legacy[44 + i] = (hash >> (8 * i)) & 0xff;
+  const std::vector<uint8_t> originalLegacy = legacy;
+  SettingsStore migrated;
+  assert(migrated.begin() == SettingsLoad::initialized);
+  assert(strcmp(migrated.current().wifiHostname, "Legacy-ESP") == 0);
+  assert(migrated.current().outputs[0].pixelCount == 300);
+  assert(migrated.current().outputs[0].dataPin == 4);
+  assert(migrated.current().outputs[1].pixelCount == 0);
+  assert(fakeEeprom["xlightcfg"] == originalLegacy);
+  fakeEeprom["xlightcfg2"].clear();
+  fakeEeprom["xlightcfg"][10] ^= 1;
+  SettingsStore corruptLegacy;
+  assert(corruptLegacy.begin() == SettingsLoad::corrupt);
+  assert(!corruptLegacy.ready());
 }

@@ -3,10 +3,16 @@
 #include <EEPROM.h>
 #include "config.h"
 
-struct Settings {
-  char wifiHostname[32];
+constexpr size_t maxOutputs = 4;
+
+struct OutputSettings {
   uint16_t pixelCount;
   uint8_t dataPin;
+};
+
+struct Settings {
+  char wifiHostname[32];
+  OutputSettings outputs[maxOutputs];
   neoPixelType pixelType;
   uint8_t otaProgressGreen;
   LogLevel logLevel;
@@ -28,7 +34,8 @@ class SettingsStore {
   bool ready() const { return ready_; }
 
  private:
-  EEPROMClass eeprom_{"xlightcfg"};
+  EEPROMClass eeprom_{"xlightcfg2"};
+  EEPROMClass legacy_{"xlightcfg"};
   Settings current_{};
   bool opened_ = false;
   bool ready_ = false;
