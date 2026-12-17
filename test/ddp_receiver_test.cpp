@@ -10,13 +10,21 @@ Logger logger(serial, LogLevel::Warning);
 unsigned long millis() { return 5000; }
 
 unsigned shownFrames = 0;
-PixelOutput::PixelOutput() = default;
+PixelOutput::~PixelOutput() { delete[] frame_; }
+bool PixelOutput::begin(const Settings& settings) {
+  pixelCount_ = settings.pixelCount;
+  frame_ = new uint8_t[frameSize()]();
+  return true;
+}
 uint8_t* PixelOutput::frame() { return frame_; }
-size_t PixelOutput::frameSize() const { return sizeof(frame_); }
+size_t PixelOutput::frameSize() const { return static_cast<size_t>(pixelCount_) * 3; }
 void PixelOutput::showFrame() { ++shownFrames; }
 
 int main() {
   PixelOutput pixels;
+  Settings settings{};
+  settings.pixelCount = 5;
+  assert(pixels.begin(settings));
   DdpReceiver receiver(pixels);
   receiver.onConnected();
 
@@ -37,6 +45,8 @@ int main() {
   fakeUdp.incoming.assign(configQuery, configQuery + sizeof(configQuery));
   receiver.handle();
   assert(fakeUdp.sent && fakeUdp.outgoing[3] == ddp::configId);
+  const std::string response(fakeUdp.outgoing.begin() + ddp::headerSize, fakeUdp.outgoing.end());
+  assert(response.find("\"l\":\"5\"") != std::string::npos);
   assert(shownFrames == 0);
 
   fakeUdp.sent = false;

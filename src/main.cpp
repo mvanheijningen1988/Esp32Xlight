@@ -6,6 +6,7 @@
 #include "ota_service.h"
 #include "pixel_output.h"
 #include "secrets.h"
+#include "settings_commands.h"
 
 #ifndef OTA_PASSWORD
 #define OTA_PASSWORD ""
@@ -17,41 +18,49 @@ namespace {
 PixelOutput pixels;
 DdpReceiver ddpReceiver(pixels);
 OtaService otaService(pixels);
+SettingsStore settingsStore;
 bool configured = false;
 bool connected = false;
 unsigned long lastWifiReport = 0;
 
-bool validHostname(const char* hostname) {
-  for (size_t i = 0; hostname[i] != '\0'; ++i) {
-    const char c = hostname[i];
-    const bool alphanumeric = (c >= 'a' && c <= 'z') ||
-                              (c >= 'A' && c <= 'Z') ||
-                              (c >= '0' && c <= '9');
-    if (!alphanumeric && (c != '-' || i == 0 || hostname[i + 1] == '\0')) {
-      return false;
-    }
+bool handleCommand(const char* command, Stream& serial) {
+  const SettingsCommandResult result = handleSettingsCommand(command, serial, settingsStore);
+  if (result == SettingsCommandResult::restart) {
+    serial.flush();
+    ESP.restart();
   }
-  return true;
+  return result != SettingsCommandResult::ignored;
 }
 }
 
 void setup() {
   Serial.begin(115200);
-  if (!pixels.begin()) {
+  logger.setCommandHandler(handleCommand);
+  const SettingsLoad load = settingsStore.begin();
+  if (load == SettingsLoad::ioError) {
+    logger.log(LogLevel::Error, "EEPROM openen of initialiseren mislukt; herstart na controle.");
+    return;
+  }
+  if (load == SettingsLoad::corrupt) {
+    logger.log(LogLevel::Error, "Ongeldige EEPROM-configuratie; gebruik config reset.");
+    return;
+  }
+  if (load == SettingsLoad::invalidDefaults) {
+    logger.log(LogLevel::Error, "Ongeldige standaardconfiguratie in include/config.h.");
+    return;
+  }
+  const Settings& settings = settingsStore.current();
+  logger.setLevel(settings.logLevel);
+  if (!pixels.begin(settings)) {
     return;
   }
   if (WIFI_SSID[0] == '\0') {
     logger.log(LogLevel::Error, "Maak include/secrets.h met de wifi-gegevens.");
     return;
   }
-  if (!validHostname(config::wifiHostname)) {
-    logger.log(LogLevel::Error, "Ongeldige wifi-hostname in include/config.h.");
-    return;
-  }
-
   configured = true;
   otaService.configure(OTA_PASSWORD);
-  WiFi.setHostname(config::wifiHostname);
+  WiFi.setHostname(settings.wifiHostname);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
@@ -62,7 +71,7 @@ void setup() {
 void loop() {
   logger.handleInput();
   if (!configured) {
-    delay(1000);
+    delay(100);
     return;
   }
 

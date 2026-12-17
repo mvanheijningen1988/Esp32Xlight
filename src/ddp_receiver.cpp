@@ -61,7 +61,7 @@ void DdpReceiver::receivePacket() {
   if (result == ddp::Result::push) {
     output_.showFrame();
   } else if (result == ddp::Result::statusQuery || result == ddp::Result::configQuery) {
-    const size_t replySize = ddp::makeDiscoveryReply(result, config::pixelCount,
+    const size_t replySize = ddp::makeDiscoveryReply(result, output_.pixelCount(),
                                                      packet_, sizeof(packet_));
     if (replySize == 0 || !udp_.beginPacket(udp_.remoteIP(), udp_.remotePort())) {
       logger.log(LogLevel::Error, "DDP-discoveryantwoord voorbereiden mislukt.");

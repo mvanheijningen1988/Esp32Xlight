@@ -11,6 +11,8 @@ class Logger {
   Logger(Stream& serial, LogLevel defaultLevel);
 
   bool enabled(LogLevel level) const;
+  void setLevel(LogLevel level) { level_ = level; }
+  void setCommandHandler(bool (*handler)(const char*, Stream&)) { commandHandler_ = handler; }
   void log(LogLevel level, const char* format, ...)
       __attribute__((format(printf, 3, 4)));
   void handleInput();
@@ -20,9 +22,10 @@ class Logger {
 
   Stream& serial_;
   LogLevel level_;
-  char command_[32] = {};
+  char command_[96] = {};
   size_t commandLength_ = 0;
   bool commandOverflow_ = false;
+  bool (*commandHandler_)(const char*, Stream&) = nullptr;
 };
 
 extern Logger logger;

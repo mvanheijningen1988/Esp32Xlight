@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 namespace {
 const char* levelName(LogLevel level) {
@@ -47,14 +48,14 @@ void Logger::log(LogLevel level, const char* format, ...) {
 
 void Logger::handleInput() {
   // Beperk het werk per loop zodat seriële input DDP en OTA niet blokkeert.
-  for (size_t i = 0; i < sizeof(command_) && serial_.available() > 0; ++i) {
+  for (size_t i = 0; i < 32 && serial_.available() > 0; ++i) {
     const int value = serial_.read();
     if (value < 0) {
       break;
     }
     if (value == '\r' || value == '\n') {
       if (commandOverflow_) {
-        serial_.println("Commando te lang. Gebruik: log <trace|debug|info|warning|error>");
+        serial_.println("Commando te lang.");
       } else if (commandLength_ > 0) {
         command_[commandLength_] = '\0';
         handleCommand();
@@ -65,30 +66,30 @@ void Logger::handleInput() {
       if (commandLength_ >= sizeof(command_) - 1 || value < 32 || value > 126) {
         commandOverflow_ = true;
       } else {
-        // Commando's zijn hoofdletterongevoelig; log geen ingevoerde tekst.
-        command_[commandLength_++] =
-            value >= 'A' && value <= 'Z' ? value + ('a' - 'A') : value;
+        command_[commandLength_++] = static_cast<char>(value);
       }
     }
   }
 }
 
 void Logger::handleCommand() {
-  if (strcmp(command_, "log") == 0) {
+  if (strcasecmp(command_, "log") == 0) {
     serial_.printf("Logniveau: %s\n", levelName(level_));
     return;
   }
 
-  if (strcmp(command_, "log trace") == 0) {
+  if (strcasecmp(command_, "log trace") == 0) {
     level_ = LogLevel::Trace;
-  } else if (strcmp(command_, "log debug") == 0) {
+  } else if (strcasecmp(command_, "log debug") == 0) {
     level_ = LogLevel::Debug;
-  } else if (strcmp(command_, "log info") == 0) {
+  } else if (strcasecmp(command_, "log info") == 0) {
     level_ = LogLevel::Info;
-  } else if (strcmp(command_, "log warning") == 0) {
+  } else if (strcasecmp(command_, "log warning") == 0) {
     level_ = LogLevel::Warning;
-  } else if (strcmp(command_, "log error") == 0) {
+  } else if (strcasecmp(command_, "log error") == 0) {
     level_ = LogLevel::Error;
+  } else if (commandHandler_ && commandHandler_(command_, serial_)) {
+    return;
   } else {
     serial_.println("Onbekend commando. Gebruik: log <trace|debug|info|warning|error>");
     return;

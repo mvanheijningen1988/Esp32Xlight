@@ -38,20 +38,27 @@ Werk spanningsloos; sluit nooit 12V aan op een ESP32-pin of de 5V-buffer.
    wifi-naam en wachtwoord in. Wil je OTA gebruiken, stel dan ook een uniek
    `OTA_PASSWORD` van minimaal 12 tekens in. Dit bestand staat in `.gitignore`;
    deel het niet. De ESP32-S3 gebruikt 2,4GHz-wifi.
-2. Stel in `include/config.h` het aantal **afzonderlijk aanstuurbare pixels**
-   en de vrije data-GPIO in. De standaard is 50 pixels op GPIO4; 50 is alleen
-   een voorbeeld. Controleer dat de GPIO beschikbaar is op jouw specifieke bord.
-   Als kleuren verwisseld zijn, pas `NEO_GRB` aan naar de kleurvolgorde van je
-   pixels, bijvoorbeeld `NEO_RGB`.
-   Stel ook `wifiHostname` in: dit is de apparaatnaam die de ESP32 bij de
-   router aanmeldt, niet de naam van je wifi-netwerk. Gebruik per controller
-   een unieke naam van 1–31 letters, cijfers of koppeltekens, zonder
-   koppelteken aan het begin of einde. De router bepaalt of hij de naam toont.
+2. De waarden in `include/config.h` zijn de **standaardinstellingen**. Bij de
+   eerste start worden ze opgeslagen; daarna kun je ze via de seriële monitor
+   aanpassen. Zie **Configureren via de seriële monitor** hieronder. Controleer
+   dat de data-GPIO beschikbaar is op jouw specifieke bord.
 3. Open de projectmap in PlatformIO en kies **Build** en vervolgens **Upload**.
    Open de seriële monitor op 115200 baud en stuur `log info` om statusmeldingen,
    waaronder het IP-adres bij de volgende wifi-verbinding, te zien. Je kunt het
    IP-adres ook in je router opzoeken en daar bij voorkeur via DHCP reserveren.
    Zonder `secrets.h` stopt de build met een foutmelding.
+
+## Flashpartities
+
+`partitions.csv` bevat de bestaande standaardindeling voor 8 MB flash, met
+NVS voor instellingen en twee firmwarepartities voor OTA. Beide PlatformIO-
+omgevingen gebruiken dit bestand; de bestaande offsets en groottes zijn
+ongewijzigd. De SPIFFS-partitie is aanwezig maar wordt nog niet gebruikt.
+
+Wijzig de indeling niet zonder een migratieplan: OTA schrijft de partitietabel
+niet bij. Een andere indeling vereist doorgaans een USB-upload van de tabel
+en kan opgeslagen instellingen of firmware onbruikbaar maken. Noteer eerst je
+instellingen en zorg dat USB-herstel beschikbaar is.
 
 ## Firmware bijwerken via wifi (OTA)
 
@@ -73,7 +80,7 @@ Daarna kun je vanaf een vertrouwde computer op hetzelfde netwerk in VS Code:
 3. Tijdens het ontvangen van de firmware vult een groene balk zich vanaf de
    eerste pixel. Aan het einde start de ESP32 opnieuw op; bij een fout worden
    de laatst ontvangen DDP-kleuren hersteld. De balk is bewust gedimd en de
-   groene intensiteit is instelbaar met `otaProgressGreen` in `include/config.h`.
+   groene intensiteit is instelbaar met `otaProgressGreen` via de seriële monitor.
    Laat de ESP32 en pixelvoeding tijdens de update ingeschakeld.
 
 Je kunt ook handmatig uploaden vanuit een PlatformIO-terminal op macOS/Linux.
@@ -118,12 +125,50 @@ niet vertrouwt.
 3. Koppel een RGB-model met hetzelfde aantal pixels aan de controller en zet
    **Output to Lights** aan. Test eerst met lage helderheid en weinig pixels.
 
+## Configureren via de seriële monitor
+
+Open de PlatformIO Serial Monitor op **115200 baud** met regelafsluiting LF of
+CRLF. Stuur `config help` voor de beschikbare commando's en `config show` om de
+huidige instellingen te bekijken. Wijzig één instelling per commando:
+
+```text
+config set wifiHostname tuin-esp32
+config set pixelCount 400
+config set dataPin 4
+config set pixelType GRB-800
+config set otaProgressGreen 24
+config set logLevel warning
+```
+
+Na een succesvolle wijziging wordt de configuratie opgeslagen en herstart de
+ESP32 automatisch. Gebruik per controller een unieke hostname van 1–31
+letters, cijfers of koppeltekens, zonder koppelteken aan het begin of einde.
+De router bepaalt of hij die naam toont. `pixelCount` is het aantal afzonderlijk
+aanstuurbare RGB-pixels (1–21845); grote aantallen kunnen meer geheugen vragen
+dan beschikbaar is. `dataPin` moet een beschikbare uitgang op jouw bord zijn:
+niet elke GPIO is vrij, ook niet als de firmware het nummer accepteert.
+Kies voor `pixelType` RGB, RBG, GRB, GBR, BRG of BGR gevolgd door `-800`
+of `-400` voor de kleurvolgorde en snelheid. `otaProgressGreen` is 0–255;
+`logLevel` is trace, debug, info, warning of error.
+
+De ESP32 emuleert EEPROM in niet-vluchtig flashgeheugen. Instellingen blijven
+bij normaal herstarten en firmware-uploaden behouden; ze zijn geen
+wifi-wachtwoord of OTA-wachtwoord, die blijven in `include/secrets.h`.
+Na de eerste start heeft een wijziging in `include/config.h` geen effect op
+opgeslagen instellingen. Met `config reset` herstel je de standaardwaarden
+van de **huidige firmware** en herstart de ESP32. Een volledige flash-wisactie
+of gewijzigde partitietabel kan opgeslagen instellingen wissen.
+
+Bij beschadigde opslag start wifi en pixeluitvoer niet; gebruik de seriële
+monitor en `config reset` om te herstellen. Als er onvoldoende geheugen is
+voor de pixels, kun je daar ook een lager `pixelCount` instellen. Houd USB
+beschikbaar voor herstel.
+
 ## Seriële logging
 
 De applicatie logt op 115200 baud met tijd sinds opstarten en niveau: TRACE,
 DEBUG, INFO, WARNING of ERROR. Het ingestelde niveau toont ook alle hogere
-niveaus. Standaard is dit WARNING; verander `config::logLevel` in
-`include/config.h` en upload opnieuw voor een andere standaard.
+niveaus. Het opgeslagen `logLevel` bepaalt het niveau bij opstarten.
 
 Stuur in de seriële monitor een commando met een regelafsluiting (LF of CRLF):
 

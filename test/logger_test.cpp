@@ -43,7 +43,7 @@ int main() {
   assert(serial.output.find("Onbekend commando") != std::string::npos);
   assert(serial.output.find("geheim") == std::string::npos);
   serial.output.clear();
-  receive(logger, serial, std::string(40, 'x') + "log info\nlog\n");
+  receive(logger, serial, std::string(100, 'x') + "log info\nlog\n");
   assert(serial.output.find("Commando te lang") != std::string::npos);
   assert(serial.output.find("Logniveau: ERROR\n") != std::string::npos);
   assert(!logger.enabled(LogLevel::Info));

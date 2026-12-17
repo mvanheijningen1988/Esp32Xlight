@@ -25,7 +25,7 @@ void OtaService::configure(const char* password) {
     logger.log(LogLevel::Info, "OTA-update gestart.");
   });
   ArduinoOTA.onProgress([this](unsigned int progress, unsigned int total) {
-    const uint16_t completed = ota::completedPixels(progress, total, config::pixelCount);
+    const uint16_t completed = ota::completedPixels(progress, total, output_.pixelCount());
     // Een lange ledstreng niet bij elk netwerkpakket opnieuw versturen.
     if (completed != lastProgressPixels_ && millis() - lastProgressUpdate_ >= 100) {
       output_.showOtaProgress(completed);
@@ -35,7 +35,7 @@ void OtaService::configure(const char* password) {
     }
   });
   ArduinoOTA.onEnd([this]() {
-    output_.showOtaProgress(config::pixelCount);
+    output_.showOtaProgress(output_.pixelCount());
     logger.log(LogLevel::Info, "OTA-update voltooid; opnieuw opstarten.");
   });
   ArduinoOTA.onError([this](ota_error_t error) {
