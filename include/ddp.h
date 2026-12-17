@@ -14,8 +14,9 @@ constexpr size_t maxPacketSize = headerSize + maxDataSize;
 constexpr uint16_t port = 4048;
 constexpr uint8_t configId = 250;
 constexpr uint8_t statusId = 251;
+constexpr uint8_t xlightsSyncType = 0x80;
 
-enum class Result { invalid, updated, push, configQuery, statusQuery };
+enum class Result { invalid, updated, push, sync, configQuery, statusQuery };
 
 inline Result applyPacket(const uint8_t* packet, size_t packetSize,
                           uint8_t* frame, size_t frameSize) {
@@ -33,6 +34,13 @@ inline Result applyPacket(const uint8_t* packet, size_t packetSize,
     if (packet[3] == configId) return Result::configQuery;
     if (packet[3] == statusId) return Result::statusQuery;
     return Result::invalid;
+  }
+  // xLights gebruikt een lege DDP-push met eigen datatype als synchronisatie.
+  if (packet[2] == xlightsSyncType) {
+    if (flags != 0x41 || packet[3] != 1 || packetSize != headerSize ||
+        packet[4] != 0 || packet[5] != 0 || packet[6] != 0 || packet[7] != 0 ||
+        packet[8] != 0 || packet[9] != 0) return Result::invalid;
+    return Result::sync;
   }
   // Versie 1, uitsluitend gewone writes; timecode en beheer worden niet ondersteund.
   if ((flags & 0xFE) != 0x40 ||

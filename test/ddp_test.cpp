@@ -19,6 +19,25 @@ int main() {
   uint8_t outside[] = {0x41, 0, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, 0, 1, 9};
   assert(ddp::applyPacket(outside, sizeof(outside), frame, sizeof(frame)) == ddp::Result::push);
 
+  uint8_t sync[] = {0x41, 0, 0x80, 1, 0, 0, 0, 0, 0, 0};
+  assert(ddp::applyPacket(sync, sizeof(sync), frame, sizeof(frame)) == ddp::Result::sync);
+  sync[0] = 0x40;
+  assert(ddp::applyPacket(sync, sizeof(sync), frame, sizeof(frame)) == ddp::Result::invalid);
+  sync[0] = 0x41;
+  sync[3] = 255;
+  assert(ddp::applyPacket(sync, sizeof(sync), frame, sizeof(frame)) == ddp::Result::invalid);
+  sync[3] = 1;
+  sync[7] = 1;
+  assert(ddp::applyPacket(sync, sizeof(sync), frame, sizeof(frame)) == ddp::Result::invalid);
+  sync[7] = 0;
+  sync[9] = 1;
+  assert(ddp::applyPacket(sync, sizeof(sync), frame, sizeof(frame)) == ddp::Result::invalid);
+  sync[9] = 0;
+  assert(ddp::applyPacket(sync, sizeof(sync) - 1, frame, sizeof(frame)) == ddp::Result::invalid);
+  const uint8_t syncWithPayload[] = {0x41, 0, 0x80, 1, 0, 0, 0, 0, 0, 1, 9};
+  assert(ddp::applyPacket(syncWithPayload, sizeof(syncWithPayload), frame, sizeof(frame)) == ddp::Result::invalid);
+  assert(memcmp(frame, expected, sizeof(frame)) == 0);
+
   // Ongeldige pakketten mogen de bestaande framebuffer niet veranderen.
   first[9] = 5;
   assert(ddp::applyPacket(first, sizeof(first), frame, sizeof(frame)) == ddp::Result::invalid);

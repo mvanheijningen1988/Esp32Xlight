@@ -20,6 +20,7 @@ class DdpReceiver {
   WiFiUDP udp_;
   uint8_t packet_[ddp::maxPacketSize];
   bool listening_ = false;
+  bool pendingFrame_ = false;
   uint32_t rejectedPackets_ = 0;
   unsigned long lastReport_ = 0;
   unsigned long lastAttempt_ = 0;

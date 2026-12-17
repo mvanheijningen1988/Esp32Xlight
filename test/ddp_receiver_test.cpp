@@ -56,4 +56,43 @@ int main() {
   receiver.handle();
   assert(!fakeUdp.sent && shownFrames == 1);
   assert(memcmp(pixels.frame(), frame + ddp::headerSize, 3) == 0);
+
+  const uint8_t part1[] = {0x40, 1, 0, 1, 0, 0, 0, 0, 0, 3, 40, 50, 60};
+  const uint8_t part2[] = {0x40, 2, 0, 1, 0, 0, 0, 3, 0, 3, 70, 80, 90};
+  const uint8_t sync[] = {0x41, 0, 0x80, 1, 0, 0, 0, 0, 0, 0};
+  fakeUdp.incoming.assign(part1, part1 + sizeof(part1));
+  receiver.handle();
+  fakeUdp.incoming.assign(part2, part2 + sizeof(part2));
+  receiver.handle();
+  assert(shownFrames == 1);
+
+  const uint8_t invalidSync[] = {0x40, 0, 0x80, 1, 0, 0, 0, 0, 0, 0};
+  fakeUdp.incoming.assign(invalidSync, invalidSync + sizeof(invalidSync));
+  receiver.handle();
+  assert(shownFrames == 1);
+  fakeUdp.incoming.assign(sync, sync + sizeof(sync));
+  receiver.handle();
+  assert(shownFrames == 2);
+  const uint8_t expected[] = {40, 50, 60, 70, 80, 90};
+  assert(memcmp(pixels.frame(), expected, sizeof(expected)) == 0);
+  fakeUdp.incoming.assign(sync, sync + sizeof(sync));
+  receiver.handle();
+  assert(shownFrames == 2);
+
+  fakeUdp.incoming.assign(part1, part1 + sizeof(part1));
+  receiver.handle();
+  fakeUdp.incoming.assign(frame, frame + sizeof(frame));
+  receiver.handle();
+  assert(shownFrames == 3);
+  fakeUdp.incoming.assign(sync, sync + sizeof(sync));
+  receiver.handle();
+  assert(shownFrames == 3);
+
+  fakeUdp.incoming.assign(part1, part1 + sizeof(part1));
+  receiver.handle();
+  receiver.onDisconnected();
+  receiver.onConnected();
+  fakeUdp.incoming.assign(sync, sync + sizeof(sync));
+  receiver.handle();
+  assert(shownFrames == 3);
 }

@@ -13,6 +13,7 @@ void DdpReceiver::onConnected() {
 void DdpReceiver::onDisconnected() {
   udp_.stop();
   listening_ = false;
+  pendingFrame_ = false;
 }
 
 void DdpReceiver::handle() {
@@ -58,8 +59,16 @@ void DdpReceiver::receivePacket() {
 
   const ddp::Result result =
       ddp::applyPacket(packet_, received, output_.frame(), output_.frameSize());
-  if (result == ddp::Result::push) {
+  if (result == ddp::Result::updated) {
+    pendingFrame_ = true;
+  } else if (result == ddp::Result::push) {
     output_.showFrame();
+    pendingFrame_ = false;
+  } else if (result == ddp::Result::sync) {
+    if (pendingFrame_) {
+      output_.showFrame();
+      pendingFrame_ = false;
+    }
   } else if (result == ddp::Result::statusQuery || result == ddp::Result::configQuery) {
     const size_t replySize = ddp::makeDiscoveryReply(result, output_.pixelCount(),
                                                      packet_, sizeof(packet_));

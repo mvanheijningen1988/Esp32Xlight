@@ -167,11 +167,13 @@ wifi-verbinding. Reserveer bij voorkeur dit adres in de router.
    ESP32 altijd bij byteoffset 0, ook als andere controllers eerder in de
    xLights-show staan. De globale xLights-startkanalen hoeven dus niet bij
    1 te beginnen.
-5. Schakel bij **File > Settings > Output** de globale optie **Use Frame
-   Sync** uit: deze firmware ondersteunt geen afzonderlijk DDP-syncpakket
-   en toont een frame pas bij de push van het laatste datapakket. Dit heeft
-   ook gevolgen voor eventuele andere controllers in de show. Klik op
-   **Save** op het Controllers-tabblad.
+5. Bij **File > Settings > Output** kun je **Use Frame Sync** aanzetten als
+   je ook de andere controllers in je show wilt synchroniseren. De ESP32
+   toont ontvangen data dan na het afzonderlijke xLights-DDP-syncpakket.
+   Zonder deze optie werkt de gewone DDP-push op het laatste datapakket.
+   De instelling is globaal en beïnvloedt ook andere controllers. Upload
+   eerst deze firmwareversie; oudere versies ondersteunen dit syncpakket
+   niet. Klik op **Save** op het Controllers-tabblad.
 
 Discovery gebruikt UDP-broadcast en werkt mogelijk niet tussen subnetten of
 bij wifi-clientisolatie. Voeg de controller dan handmatig toe. **Upload
@@ -225,11 +227,12 @@ zo ook het eerste en laatste kanaalbereik van elke uitgang. Schakel de test
 weer uit als je klaar bent.
 
 Werkt het niet, controleer dan IP-adres, **Active**, UDP-poort 4048,
-wifi-clientisolatie, de gekozen kanaalbereiken en of **Use Frame Sync** en
-**Keep Channel Numbers** uitstaan. Bij verwisselde kleuren controleer je
-`pixelType`; bij verkeerde of ontbrekende pixels controleer je ook het
-ingestelde aantal nodes en de aansluiting van de datalijn en gezamenlijke
-massa.
+wifi-clientisolatie, de gekozen kanaalbereiken en of **Keep Channel Numbers**
+uitstaat. Controleer bij ingeschakelde **Use Frame Sync** of de ESP32 ook
+het syncpakket ontvangt; probeer anders tijdelijk zonder frame sync.
+Bij verwisselde kleuren controleer je `pixelType`; bij verkeerde of
+ontbrekende pixels controleer je ook het ingestelde aantal nodes en de
+aansluiting van de datalijn en gezamenlijke massa.
 
 ## Configureren via de seriële monitor
 
@@ -311,10 +314,14 @@ en vallen niet onder dit applicatielogniveau.
 ## Gedrag en beperkingen
 
 - DDP UDP-poort 4048; RGB 8-bit, ID 1 of 255. Deelberichten worden met
-  byteoffsets samengevoegd en pas bij de DDP-push getoond. Niet-ondersteunde
-  pakketten worden geteld in de seriële monitor. Discovery ondersteunt DDP
-  status- en configuratievragen; configuratie wijzigen via DDP, timecode,
-  RGBW en andere protocollen zijn niet geïmplementeerd.
+  byteoffsets samengevoegd en bij een DDP-push of het afzonderlijke
+  xLights-DDP-syncpakket getoond. Een sync zonder nieuwe data wordt genegeerd.
+  Het syncpakket is een xLights-uitbreiding; ontvangst via broadcast hangt
+  af van het netwerk. Door wifi- en uitvoervertraging is gelijktijdige
+  weergave tussen controllers niet gegarandeerd. Niet-ondersteunde pakketten
+  worden geteld in de seriële monitor. Discovery ondersteunt DDP status- en
+  configuratievragen; configuratie wijzigen via DDP, timecode, RGBW en
+  andere protocollen zijn niet geïmplementeerd.
 - Actieve uitgangen gebruiken afzonderlijke, synchroon gestarte RMT-kanalen.
   Een kortere streng is eerder klaar; verschillende lengtes kunnen daarom op
   verschillende momenten de nieuwe kleuren tonen. Test de signalen en timing
