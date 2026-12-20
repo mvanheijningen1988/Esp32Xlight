@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "logger.h"
+
 namespace {
 String escapeHtml(const char* input) {
   String result;
@@ -38,6 +40,8 @@ void WebConfig::begin() {
   for (size_t i = 0; i < sizeof(bytes); ++i) snprintf(token + i * 2, 3, "%02x", static_cast<unsigned>(bytes[i]));
   token_ = token;
   server_.on("/", HTTP_GET, [this]() { show(); });
+  server_.on("/logs", HTTP_GET, [this]() { showLogs(); });
+  server_.on("/logs.js", HTTP_GET, [this]() { showLogScript(); });
   server_.on("/settings", HTTP_POST, [this]() { saveSettings(); });
   server_.on("/network", HTTP_POST, [this]() { saveNetwork(); });
   server_.on("/reset", HTTP_POST, [this]() { resetSettings(); });
@@ -71,6 +75,43 @@ void WebConfig::saved() {
   restartPending_ = true;
 }
 
+void WebConfig::showLogs() {
+  String text;
+  for (size_t i = 0; i < logHistory.size(); ++i) {
+    text += logHistory.line(i);
+    text += '\n';
+  }
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.sendHeader("X-Content-Type-Options", "nosniff");
+  server_.send(200, "text/plain; charset=utf-8", text);
+}
+
+void WebConfig::showLogScript() {
+  server_.sendHeader("Cache-Control", "no-store");
+  server_.send(200, "application/javascript; charset=utf-8", F(R"JS(
+const output = document.getElementById('live-log');
+const status = document.getElementById('log-status');
+async function updateLog() {
+  try {
+    const response = await fetch('/logs', {cache: 'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const text = (await response.text()) || 'Nog geen meldingen.';
+    if (output.textContent !== text) {
+      const follow = output.scrollTop + output.clientHeight >= output.scrollHeight - 4;
+      output.textContent = text;
+      if (follow) output.scrollTop = output.scrollHeight;
+    }
+    status.textContent = 'Live';
+  } catch (error) {
+    status.textContent = 'Verbinding verbroken; opnieuw proberen...';
+  } finally {
+    setTimeout(updateLog, 1000);
+  }
+}
+updateLog();
+)JS"));
+}
+
 void WebConfig::show() {
   if (!settings_.ready() || !network_.ready()) {
     server_.send(503, "text/plain", "Configuratie niet beschikbaar; herstel via USB en de seriële monitor.");
@@ -82,8 +123,9 @@ void WebConfig::show() {
   page.reserve(7500);
   page += F(R"HTML(<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ESP32 xLights configuratie</title>
-<style>body{font:16px system-ui;background:#f1f5f9;color:#142235;margin:0}main{max-width:760px;margin:auto;padding:20px}section{background:white;border-radius:12px;padding:20px;margin:16px 0;box-shadow:0 2px 9px #0001}label{display:block;margin:12px 0 4px}input,select,button{box-sizing:border-box;font:inherit;padding:9px;border:1px solid #9aabbb;border-radius:6px;max-width:100%}input,select{width:100%}button{background:#1451a1;color:white;border:0;margin-top:16px;cursor:pointer}fieldset{border:1px solid #cbd5e1;border-radius:8px;margin:12px 0}small{color:#42576d}.warning{background:#fff5da;padding:12px;border-radius:8px}</style>
+<style>body{font:16px system-ui;background:#f1f5f9;color:#142235;margin:0}main{max-width:760px;margin:auto;padding:20px}section{background:white;border-radius:12px;padding:20px;margin:16px 0;box-shadow:0 2px 9px #0001}label{display:block;margin:12px 0 4px}input,select,button{box-sizing:border-box;font:inherit;padding:9px;border:1px solid #9aabbb;border-radius:6px;max-width:100%}input,select{width:100%}button{background:#1451a1;color:white;border:0;margin-top:16px;cursor:pointer}fieldset{border:1px solid #cbd5e1;border-radius:8px;margin:12px 0}small{color:#42576d}.warning{background:#fff5da;padding:12px;border-radius:8px}pre{background:#172231;color:#e3edf8;padding:12px;border-radius:8px;height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}</style>
 <main><h1>ESP32 xLights</h1><p class="warning">Iedereen met toegang tot dit netwerk kan deze instellingen wijzigen. Gebruik alleen een vertrouwd netwerk.</p>
+<section><h2>Live log</h2><p><small id="log-status">Verbinden...</small> <small>Toont de laatste 32 meldingen op het ingestelde logniveau.</small></p><pre id="live-log" role="log">Verbinden...</pre><noscript>Schakel JavaScript in voor live updates.</noscript></section>
 <section><h2>Controller</h2><form method="post" action="/settings"><input type="hidden" name="token" value=")HTML");
   page += token_;
   page += F("\"><label for=\"hostname\">Wifi-hostname</label><input id=\"hostname\" name=\"wifiHostname\" required maxlength=\"31\" value=\"");
@@ -147,15 +189,16 @@ void WebConfig::show() {
 <label for="otaPassword">Nieuw OTA-wachtwoord (minimaal 12 tekens)</label><input id="otaPassword" name="otaPassword" type="password" maxlength="64" autocomplete="new-password">
 <label><input type="checkbox" name="clearOta" value="1" style="width:auto"> OTA uitschakelen (wachtwoord wissen)</label>
 <label for="recoveryPassword">Nieuw wachtwoord herstelnetwerk (12–63 tekens)</label><input id="recoveryPassword" name="recoveryPassword" type="password" minlength="12" maxlength="63" autocomplete="new-password">
-<p><small>Bewaar het herstelwachtwoord veilig. Bij verbindingsproblemen wordt het herstelnetwerk gestart; het wachtwoord staat dan ook in de seriële monitor. Controleer het IP-adres na de herstart.</small></p><button type="submit">Netwerk opslaan en herstarten</button></form></section></main></html>)HTML");
+<p><small>Bewaar het herstelwachtwoord veilig. Bij verbindingsproblemen wordt het herstelnetwerk gestart; het wachtwoord staat dan ook in de seriële monitor. Controleer het IP-adres na de herstart.</small></p><button type="submit">Netwerk opslaan en herstarten</button></form></section><script src="/logs.js" defer></script></main></html>)HTML");
   server_.sendHeader("Cache-Control", "no-store");
   server_.sendHeader("X-Content-Type-Options", "nosniff");
-  server_.sendHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  server_.sendHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   server_.send(200, "text/html; charset=utf-8", page);
 }
 
 void WebConfig::resetSettings() {
   if (!checkRequest()) return;
+  logger.log(LogLevel::Debug, "Webcommando: controllerinstellingen herstellen.");
   if (!settings_.save(defaultSettings())) {
     server_.send(500, "text/plain", "Herstellen in EEPROM mislukt.");
     return;
@@ -165,6 +208,7 @@ void WebConfig::resetSettings() {
 
 void WebConfig::saveSettings() {
   if (!checkRequest()) return;
+  logger.log(LogLevel::Debug, "Webcommando: controllerinstellingen opslaan (waarden verborgen).");
   if (!settings_.ready()) {
     server_.send(503, "text/plain", "Instellingen niet beschikbaar.");
     return;
@@ -221,6 +265,7 @@ void WebConfig::saveSettings() {
 
 void WebConfig::saveNetwork() {
   if (!checkRequest()) return;
+  logger.log(LogLevel::Debug, "Webcommando: netwerkinstellingen opslaan (waarden verborgen).");
   if (!network_.ready()) {
     server_.send(503, "text/plain", "Netwerkinstellingen niet beschikbaar.");
     return;

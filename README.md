@@ -78,6 +78,22 @@ De seriële commando's blijven beschikbaar. De webserver draait op de
 controller zelf en heeft geen internet nodig. Tijdens het laden of opslaan van
 de pagina kan de ledverversing tijdelijk vertragen.
 
+### Live log
+
+De sectie **Live log** op de configuratiepagina ververst automatisch elke
+seconde. Ze toont de laatste 32 applicatiemeldingen volgens het huidige
+logniveau. Oudere meldingen worden overschreven; bij herstart verdwijnt de
+geschiedenis. JavaScript moet aanstaan. De log bevat geen antwoorden op
+seriële commando's of meldingen van het Arduino-framework.
+
+Bij **DEBUG** en **TRACE** worden seriële commando's, webacties en
+DDP-pakketgegevens zoals type, offset en lengte gelogd. Instellingswaarden,
+onbekende commando-inhoud, wachtwoorden en pixeldata worden niet meegelogd.
+Een commando dat onmiddellijk herstart kan verdwijnen voordat de webpagina
+het heeft opgehaald. Veel DDP-verkeer op DEBUG of TRACE en meerdere open
+logvensters kunnen de ledverversing vertragen. Iedereen die de webinterface
+kan bereiken kan de log lezen; ook netwerkadressen kunnen daarin voorkomen.
+
 ### Wifi herstellen
 
 Als verbinden met het ingestelde wifi-netwerk na ongeveer 30 seconden niet
@@ -348,8 +364,8 @@ Stuur in de seriële monitor een commando met een regelafsluiting (LF of CRLF):
   het niveau tijdelijk. Hoofdletters zijn ook toegestaan.
 
 Het commando geeft altijd een bevestiging; na herstart geldt weer de
-geconfigureerde standaard. TRACE logt ieder DDP-pakket en kan de
-verversingssnelheid sterk verlagen. Ook DEBUG kan invloed hebben op timing.
+geconfigureerde standaard. DEBUG en TRACE loggen ieder DDP-pakket en kunnen
+de verversingssnelheid sterk verlagen.
 Tijdens een OTA-overdracht kunnen commando's pas na de overdracht worden
 verwerkt. Meldingen van het Arduino-framework hebben hun eigen loginstellingen
 en vallen niet onder dit applicatielogniveau.

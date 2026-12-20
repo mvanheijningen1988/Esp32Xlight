@@ -12,6 +12,8 @@ struct FakeWebServer {
   std::string path;
   HTTPMethod method = HTTP_GET;
   int status = 0;
+  std::map<std::string, std::string> headers;
+  std::string contentType;
   std::string body;
 };
 extern FakeWebServer fakeWeb;
@@ -33,9 +35,10 @@ class WebServer {
   }
   bool hasArg(const String& name) { return fakeWeb.args.count(name.c_str()) != 0; }
   String arg(const String& name) { return fakeWeb.args[name.c_str()]; }
-  void sendHeader(const char*, const char*) {}
-  void send(int status, const char*, const String& body) {
+  void sendHeader(const char* name, const char* value) { fakeWeb.headers[name] = value; }
+  void send(int status, const char* contentType, const String& body) {
     fakeWeb.status = status;
+    fakeWeb.contentType = contentType;
     fakeWeb.body = body.c_str();
   }
 

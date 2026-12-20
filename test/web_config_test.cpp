@@ -2,12 +2,15 @@
 #include <string.h>
 
 #include "web_config.h"
+#include "logger.h"
 
 std::map<std::string, std::vector<uint8_t>> fakeEeprom;
 bool fakeEepromBeginOk = true;
 bool fakeEepromCommitOk = true;
 FakeWebServer fakeWeb;
 FakeEsp ESP;
+Stream logSerial;
+Logger logger(logSerial, LogLevel::Debug);
 unsigned long now = 100;
 unsigned long millis() { return now; }
 
@@ -15,6 +18,7 @@ void request(WebConfig& web, HTTPMethod method, const char* path) {
   fakeWeb.method = method;
   fakeWeb.path = path;
   fakeWeb.status = 0;
+  fakeWeb.headers.clear();
   web.handle();
 }
 
@@ -32,6 +36,10 @@ int main() {
   web.begin();
   request(web, HTTP_GET, "/");
   assert(fakeWeb.status == 200);
+  assert(fakeWeb.body.find("Live log") != std::string::npos);
+  assert(fakeWeb.body.find("src=\"/logs.js\"") != std::string::npos);
+  assert(fakeWeb.headers["Content-Security-Policy"].find("script-src 'self'") != std::string::npos);
+  assert(fakeWeb.headers["Content-Security-Policy"].find("connect-src 'self'") != std::string::npos);
   assert(fakeWeb.body.find("wifi&lt;&amp;&quot;") != std::string::npos);
   assert(fakeWeb.body.find("wifi-secret-password") == std::string::npos);
   assert(fakeWeb.body.find("ota-secret-password") == std::string::npos);
@@ -41,6 +49,15 @@ int main() {
   assert(tokenStart != std::string::npos);
   const auto tokenEnd = fakeWeb.body.find('"', tokenStart + marker.size());
   const std::string token = fakeWeb.body.substr(tokenStart + marker.size(), tokenEnd - tokenStart - marker.size());
+  logger.log(LogLevel::Info, "Webtest <script>");
+  request(web, HTTP_GET, "/logs");
+  assert(fakeWeb.status == 200);
+  assert(fakeWeb.contentType == "text/plain; charset=utf-8");
+  assert(fakeWeb.headers["Cache-Control"] == "no-store");
+  assert(fakeWeb.body.find("Webtest <script>") != std::string::npos);
+  request(web, HTTP_GET, "/logs.js");
+  assert(fakeWeb.status == 200);
+  assert(fakeWeb.body.find("output.textContent") != std::string::npos);
 
   fakeWeb.args = {{"token", "incorrect"}};
   request(web, HTTP_POST, "/settings");
@@ -78,6 +95,10 @@ int main() {
   fakeWeb.args["wifiPassword"] = "short";
   request(restarted, HTTP_POST, "/network");
   assert(fakeWeb.status == 400 && strcmp(network.current().ssid, defaults.ssid) == 0);
+  request(restarted, HTTP_GET, "/logs");
+  assert(fakeWeb.body.find("Webcommando: netwerkinstellingen") != std::string::npos);
+  assert(fakeWeb.body.find("wifi-secret-password") == std::string::npos);
+  assert(fakeWeb.body.find("short") == std::string::npos);
   fakeWeb.args["wifiPassword"] = "";
   fakeEepromCommitOk = false;
   request(restarted, HTTP_POST, "/network");

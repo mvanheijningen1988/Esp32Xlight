@@ -4,6 +4,20 @@
 
 #include "logger.h"
 
+namespace {
+const char* resultName(ddp::Result result) {
+  switch (result) {
+    case ddp::Result::invalid: return "ongeldig";
+    case ddp::Result::updated: return "write";
+    case ddp::Result::push: return "push";
+    case ddp::Result::sync: return "sync";
+    case ddp::Result::configQuery: return "config-query";
+    case ddp::Result::statusQuery: return "status-query";
+  }
+  return "onbekend";
+}
+}
+
 DdpReceiver::DdpReceiver(PixelOutput& output) : output_(output) {}
 
 void DdpReceiver::onConnected() {
@@ -51,10 +65,10 @@ void DdpReceiver::receivePacket() {
   if (packetSize <= 0) {
     return;
   }
-  logger.log(LogLevel::Trace, "DDP-pakket ontvangen: %d bytes.", packetSize);
   // De maximale grootte is 10 headerbytes + 1440 databytes. Gooi een te
   // groot datagram weg in plaats van buiten packet_ te schrijven.
   if (static_cast<size_t>(packetSize) > sizeof(packet_)) {
+    logger.log(LogLevel::Debug, "DDP afgewezen: pakket te groot (%d bytes).", packetSize);
     ++rejectedPackets_;
     udp_.flush();
     return;
@@ -64,6 +78,7 @@ void DdpReceiver::receivePacket() {
   // gedecodeerd, ook niet als de DDP-header een andere lengte vermeldt.
   const int received = udp_.read(packet_, packetSize);
   if (received != packetSize) {
+    logger.log(LogLevel::Debug, "DDP afgewezen: onvolledig ontvangen (%d/%d bytes).", received, packetSize);
     ++rejectedPackets_;
     return;
   }
@@ -73,6 +88,20 @@ void DdpReceiver::receivePacket() {
   // gedeeld door alle actieve uitgangen en blijft tussen pakketten bestaan.
   const ddp::Result result =
       ddp::applyPacket(packet_, received, output_.frame(), output_.frameSize());
+  if (logger.enabled(LogLevel::Debug)) {
+    if (received >= static_cast<int>(ddp::headerSize)) {
+      const uint32_t offset = (static_cast<uint32_t>(packet_[4]) << 24) |
+                              (static_cast<uint32_t>(packet_[5]) << 16) |
+                              (static_cast<uint32_t>(packet_[6]) << 8) | packet_[7];
+      const unsigned length = (static_cast<unsigned>(packet_[8]) << 8) | packet_[9];
+      logger.log(LogLevel::Debug, "DDP %s: %d bytes, flags=0x%02X, type=0x%02X, ID=%u, offset=%lu, lengte=%u.",
+                 resultName(result), received, static_cast<unsigned>(packet_[0]),
+                 static_cast<unsigned>(packet_[2]), static_cast<unsigned>(packet_[3]),
+                 static_cast<unsigned long>(offset), length);
+    } else {
+      logger.log(LogLevel::Debug, "DDP ongeldig: header te kort (%d bytes).", received);
+    }
+  }
   if (result == ddp::Result::updated) {
     // Write zonder push: bewaar de data en wacht op een volgende push/sync.
     // Dit bevestigt niet dat alle delen van een frame zijn aangekomen.

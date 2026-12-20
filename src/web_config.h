@@ -13,6 +13,8 @@ class WebConfig {
 
  private:
   void show();
+  void showLogs();
+  void showLogScript();
   void saveSettings();
   void saveNetwork();
   void resetSettings();

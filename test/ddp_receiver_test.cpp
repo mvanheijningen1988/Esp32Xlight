@@ -95,4 +95,15 @@ int main() {
   fakeUdp.incoming.assign(sync, sync + sizeof(sync));
   receiver.handle();
   assert(shownFrames == 3);
+
+  logger.setLevel(LogLevel::Debug);
+  serial.output.clear();
+  fakeUdp.incoming.assign(part2, part2 + sizeof(part2));
+  receiver.handle();
+  assert(serial.output.find("DDP write: 13 bytes") != std::string::npos);
+  assert(serial.output.find("offset=3, lengte=3") != std::string::npos);
+  fakeUdp.incoming.assign(sync, sync + sizeof(sync));
+  receiver.handle();
+  assert(serial.output.find("DDP sync: 10 bytes") != std::string::npos);
+  assert(shownFrames == 4);
 }

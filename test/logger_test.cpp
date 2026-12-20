@@ -24,12 +24,26 @@ int main() {
   receive(logger, serial, "LOG debug");
   assert(serial.output.empty());
   receive(logger, serial, "\r\nlog\n");
-  assert(serial.output == "Logniveau: DEBUG (tijdelijk)\nLogniveau: DEBUG\n");
+  assert(serial.output.find("[DEBUG] Serieel commando: log debug") != std::string::npos);
+  assert(serial.output.find("[DEBUG] Serieel commando: log\n") != std::string::npos);
+  assert(serial.output.find("Logniveau: DEBUG (tijdelijk)") != std::string::npos);
+  assert(serial.output.find("Logniveau: DEBUG\n") != std::string::npos);
   serial.output.clear();
   logger.log(LogLevel::Trace, "Verborgen");
   logger.log(LogLevel::Debug, "Getoond");
   assert(serial.output == "[1234 ms] [DEBUG] Getoond\n");
 
+  serial.output.clear();
+  receive(logger, serial, "config set output2 5,123\n");
+  receive(logger, serial, "config set wifiPassword secret-value\n");
+  receive(logger, serial, "other secret-value\n");
+  assert(serial.output.find("config set output2 (waarde verborgen)") != std::string::npos);
+  assert(serial.output.find("Onbekend serieel commando (inhoud verborgen)") != std::string::npos);
+  assert(serial.output.find("5,123") == std::string::npos);
+  assert(serial.output.find("secret-value") == std::string::npos);
+  for (size_t i = 0; i < logHistory.size(); ++i) {
+    assert(std::string(logHistory.line(i)).find("secret-value") == std::string::npos);
+  }
   serial.output.clear();
   receive(logger, serial, "log trace\n");
   logger.log(LogLevel::Trace, "Pakket");
@@ -54,4 +68,11 @@ int main() {
   Logger afterRestart(serial, LogLevel::Warning);
   assert(!afterRestart.enabled(LogLevel::Info));
   assert(afterRestart.enabled(LogLevel::Warning));
+
+  for (unsigned i = 0; i < 40; ++i) {
+    logger.log(LogLevel::Error, "regel %u", i);
+  }
+  assert(logHistory.size() == LogHistory::capacity);
+  assert(std::string(logHistory.line(0)).find("regel 8") != std::string::npos);
+  assert(std::string(logHistory.line(logHistory.size() - 1)).find("regel 39") != std::string::npos);
 }

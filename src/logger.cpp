@@ -18,6 +18,18 @@ const char* levelName(LogLevel level) {
 }
 }
 
+LogHistory logHistory;
+
+void LogHistory::append(const char* line) {
+  snprintf(lines_[next_], lineSize, "%s", line);
+  next_ = (next_ + 1) % capacity;
+  if (count_ < capacity) ++count_;
+}
+
+const char* LogHistory::line(size_t index) const {
+  return lines_[(next_ + capacity - count_ + index) % capacity];
+}
+
 Logger::Logger(Stream& serial, LogLevel defaultLevel)
     : serial_(serial), level_(defaultLevel) {}
 
@@ -37,13 +49,14 @@ void Logger::log(LogLevel level, const char* format, ...) {
   va_end(args);
   if (length < 0) {
     serial_.println("[ERROR] Logbericht formatteren mislukt.");
+    logHistory.append("[ERROR] Logbericht formatteren mislukt.");
     return;
   }
-  serial_.printf("[%lu ms] [%s] %s", millis(), levelName(level), message);
-  if (static_cast<size_t>(length) >= sizeof(message)) {
-    serial_.print(" [afgekapt]");
-  }
-  serial_.println();
+  char line[256];
+  snprintf(line, sizeof(line), "[%lu ms] [%s] %s%s", millis(), levelName(level), message,
+           static_cast<size_t>(length) >= sizeof(message) ? " [afgekapt]" : "");
+  serial_.println(line);
+  logHistory.append(line);
 }
 
 void Logger::handleInput() {
@@ -55,6 +68,7 @@ void Logger::handleInput() {
     }
     if (value == '\r' || value == '\n') {
       if (commandOverflow_) {
+        log(LogLevel::Debug, "Serieel commando afgewezen (te lang of ongeldige tekens).");
         serial_.println("Commando te lang.");
       } else if (commandLength_ > 0) {
         command_[commandLength_] = '\0';
@@ -72,7 +86,34 @@ void Logger::handleInput() {
   }
 }
 
+void Logger::logCommand() {
+  const char* exact[] = {"log", "log trace", "log debug", "log info", "log warning",
+                         "log error", "config show", "config help", "config reset",
+                         "config network-reset"};
+  for (const char* known : exact) {
+    if (strcasecmp(command_, known) == 0) {
+      log(LogLevel::Debug, "Serieel commando: %s", known);
+      return;
+    }
+  }
+  if (strncasecmp(command_, "config set ", 11) == 0) {
+    const char* names[] = {"wifiHostname", "pixelCount", "dataPin", "output1", "output2",
+                           "output3", "output4", "pixelType", "otaProgressGreen", "logLevel"};
+    const char* name = command_ + 11;
+    for (const char* known : names) {
+      const size_t size = strlen(known);
+      if (strncasecmp(name, known, size) == 0 && (name[size] == ' ' || name[size] == '\0')) {
+        log(LogLevel::Debug, "Serieel commando: config set %s (waarde verborgen)", known);
+        return;
+      }
+    }
+  }
+  log(LogLevel::Debug, "Onbekend serieel commando (inhoud verborgen)");
+}
+
 void Logger::handleCommand() {
+  const bool wasDebug = enabled(LogLevel::Debug);
+  if (wasDebug) logCommand();
   if (strcasecmp(command_, "log") == 0) {
     serial_.printf("Logniveau: %s\n", levelName(level_));
     return;
@@ -94,5 +135,6 @@ void Logger::handleCommand() {
     serial_.println("Onbekend commando. Gebruik: log <trace|debug|info|warning|error>");
     return;
   }
+  if (!wasDebug && enabled(LogLevel::Debug)) logCommand();
   serial_.printf("Logniveau: %s (tijdelijk)\n", levelName(level_));
 }
